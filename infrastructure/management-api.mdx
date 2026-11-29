@@ -1,104 +1,27 @@
 ---
 title: "Management API"
-description: "Start and stop FusionAL services via HTTP — Tailscale only"
+description: "Authenticated local service controls for the FusionAL Command Center"
 ---
 
-## Overview
+## Connection
 
-The Management API is a lightweight HTTP service running on T3610 that accepts start and stop commands for MCP services. It's the backend for the Command Center's service control buttons.
+The optional Node service in the Command Center repository defaults to `http://127.0.0.1:8099`. Operators must verify the listener, routing and access policy on the host they intend to manage. The dashboard can be deployed independently of this service.
 
-**Base URL:** `http://100.65.9.40:8099`
-**Access:** Tailscale only (not publicly exposed)
-**Port:** 8099
+Set `FUSIONAL_MANAGE_TOKEN` on the server to a dedicated secret of at least 32 characters. The process refuses to start with a missing or short token. Send it as a bearer credential on every status or control request. Dashboard users enter the token in memory. Store it in the operator's secret manager and keep it out of browser builds, URLs and logs.
 
-## Authentication
-
-The Management API is network-restricted to Tailscale. It does not require an API key by default, relying on network-level access control. If you expose it beyond Tailscale, add bearer token auth via the `MGMT_API_TOKEN` environment variable.
+The server checks browser origins against `FUSIONAL_MANAGE_ORIGINS`. The default allows the two local Vite development origins. A wider listener requires an explicit `FUSIONAL_MANAGE_HOST`; remote dashboard connections should use HTTPS and an operator-controlled access policy.
 
 ## Endpoints
 
-### Health
-
-```
-GET /health
-```
-
-```json
-{ "status": "ok", "service": "fusional-mgmt-api" }
-```
-
-### Start a service
-
-```
-POST /start/<service-key>
-```
-
-Starts the specified service. Returns `200 OK` when the command is dispatched (not when the service is fully up — poll `/health` on the target service to confirm).
-
-```bash
-curl -X POST http://100.65.9.40:8099/start/bi-mcp
-```
-
-```json
-{ "action": "start", "service": "bi-mcp", "status": "dispatched" }
-```
-
-### Stop a service
-
-```
-POST /stop/<service-key>
-```
-
-Stops the specified service.
-
-```bash
-curl -X POST http://100.65.9.40:8099/stop/bi-mcp
-```
-
-```json
-{ "action": "stop", "service": "bi-mcp", "status": "dispatched" }
-```
-
-## Service keys
-
-| Key | Description |
+| Method and path | Result |
 |---|---|
-| `gateway` | FusionAL Gateway |
-| `bi-mcp` | Business Intelligence MCP |
-| `api-hub` | API Integration Hub |
-| `content-mcp` | Content Automation MCP |
-| `intel-mcp` | Intelligence MCP |
-| `christopher-ai` | Christopher-AI (llama.cpp) |
+| `GET /status` | Returns a map from configured service keys to `running` or `stopped`. |
+| `POST /start/<service-key>` | Runs the configured start command and returns its result. |
+| `POST /stop/<service-key>` | Runs the configured stop command and returns its result. |
 
-## Implementation
+A missing or incorrect token returns 401. A disallowed browser origin returns 403. An unknown service or route returns 404. A successful command response includes `ok`, `key`, `action` and `output`. Confirm readiness separately using the target service's own health endpoint.
 
-The Management API executes docker-compose commands on the T3610 host:
-
-```bash
-# start: docker-compose start <service-key>
-# stop:  docker-compose stop <service-key>
-```
-
-For Christopher-AI, it spawns/kills the llama.cpp process directly since Christopher-AI runs outside Docker.
-
-<Note>
-  T3610 uses docker-compose v1 (`docker-compose` with a hyphen, not `docker compose`). The API accounts for this.
-</Note>
-
-## Accessing from a different Tailscale device
-
-The Management API is bound to the T3610 Tailscale IP (`100.65.9.40`). Any device on the same Tailscale network can reach it.
-
-In the Command Center, the Management API URL is configurable. If your T3610 Tailscale IP changes, update the field in the Command Center header.
-
-## Manual fallback
-
-If the Management API is unavailable, control services directly via SSH:
-
-```bash
-ssh t3610 "docker-compose -f ~/Projects/mcp-consulting-kit/compose.yaml start <service>"
-ssh t3610 "docker-compose -f ~/Projects/mcp-consulting-kit/compose.yaml stop <service>"
-```
+The service keys in the current source are `gateway`, `bi-mcp`, `api-hub`, `content-mcp`, `intel-mcp` and `christopher-ai`. Check the installed revision's command map before operating a host.
 
 ## Related
 
